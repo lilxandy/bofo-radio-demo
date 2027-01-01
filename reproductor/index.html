@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bofo Radio — Tu radio en línea</title>
+<meta name="description" content="Bofo Radio: Tu radio en línea. Solo dale play.">
+<meta name="theme-color" content="#d9c8ff">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Apertura: crédito que se quita solo -->
+<div id="splash" aria-hidden="true">
+  <div class="splash-inner">
+    <img src="icon.svg" alt="" class="splash-icon">
+    <p class="splash-name">Bofo Radio</p>
+    <p class="splash-credit">Created Xandy</p>
+  </div>
+</div>
+
+<main class="card">
+  <header class="head">
+    <img src="icon.svg" alt="Bofo Radio" class="logo">
+    <div>
+      <h1 id="stationName">Bofo Radio</h1>
+      <p id="tagline" class="tagline">Tu radio en línea</p>
+    </div>
+  </header>
+
+  <p id="scheduleBanner" class="schedule-banner">⭐ Escucha al Xandy de 9 de la noche a 12 de la noche ⭐</p>
+
+  <div class="status-row">
+    <span id="liveBadge" class="badge badge-autodj">AutoDJ</span>
+    <span id="listeners" class="listeners" hidden></span>
+  </div>
+
+  <section class="now" aria-live="polite">
+    <img id="art" class="art" src="icon.svg" alt="">
+    <div class="now-text">
+      <p class="now-label">Ahora suena</p>
+      <p id="songTitle" class="song-title">Bofo Radio</p>
+      <p id="songArtist" class="song-artist">Música todo el día</p>
+    </div>
+  </section>
+
+  <div class="eq" id="eq" aria-hidden="true">
+    <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+  </div>
+
+  <button id="playBtn" class="play" type="button" aria-label="Escuchar Bofo Radio">
+    <svg id="playIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+    <svg id="pauseIcon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+  </button>
+  <p id="stateText" class="state">Toca play y escucha</p>
+
+  <div class="actions">
+    <button id="shareBtn" class="action" type="button">Compartir</button>
+    <label class="volume" id="volumeWrap">
+      <span aria-hidden="true">Volumen</span>
+      <input id="volume" type="range" min="0" max="100" value="90" aria-label="Volumen">
+    </label>
+  </div>
+
+  <section id="historyWrap" class="history" hidden>
+    <h2>Sonó hace rato</h2>
+    <ul id="history"></ul>
+  </section>
+
+  <section class="chat" aria-label="Chat de oyentes">
+    <h2>💬 Chat de oyentes</h2>
+    <p id="chatNotice" class="chat-notice">Chat de prueba: tus mensajes se guardan solo en este navegador. Se conecta de verdad con el servidor cuando Bofo Radio esté al aire.</p>
+    <ul id="chatMessages" class="chat-messages" aria-live="polite"></ul>
+    <form id="chatForm" class="chat-form">
+      <input id="chatName" type="text" maxlength="24" placeholder="Tu nombre" aria-label="Tu nombre" autocomplete="name">
+      <div class="chat-send-row">
+        <input id="chatText" type="text" maxlength="240" placeholder="Escribe tu mensaje…" aria-label="Tu mensaje" autocomplete="off">
+        <button type="submit" class="chat-send">Enviar</button>
+      </div>
+    </form>
+  </section>
+
+  <footer class="foot">Bofo Radio · Created Xandy</footer>
+</main>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

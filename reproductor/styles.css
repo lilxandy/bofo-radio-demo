@@ -1,0 +1,157 @@
+/* Bofo Radio: pastel sólido + dibujo imperfecto a mano (redondito, tembloroso) */
+:root{
+  --ink:#2a0a52; --purple:#5b21b6;
+  --lav:#d9c8ff; --cream:#fff3d6; --pink:#ffd6e8; --mint:#c8f2dc;
+  --sky:#c7e7ff; --gold:#ffd166; --peach:#ffd9b8; --muted:#5b4a7a;
+  --wobble:28px 36px 26px 40px/36px 27px 40px 29px;
+  --wobble2:22px 30px 24px 34px/30px 23px 34px 25px;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+html,body{margin:0; padding:0}
+body{
+  min-height:100dvh; display:flex; align-items:center; justify-content:center;
+  padding:16px; color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background-color:var(--lav);
+  /* garabatos: estrellitas y onditas dibujadas, sin degradado oscuro */
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cg fill='none' stroke='%235b21b6' stroke-width='3' stroke-linecap='round' opacity='.28'%3E%3Cpath d='M28 22l3 9 9 2-8 5 2 9-7-6-7 6 2-9-8-5 9-2z'/%3E%3Cpath d='M118 132q10-12 20 0t20 0'/%3E%3Ccircle cx='148' cy='38' r='9'/%3E%3Cpath d='M24 140q8-10 16 0t16 0'/%3E%3C/g%3E%3C/svg%3E");
+}
+.card{
+  width:100%; max-width:440px; padding:24px 22px 18px;
+  border-radius:var(--wobble); transform:rotate(-.4deg);
+  background:var(--cream); border:3.5px solid var(--ink);
+  box-shadow:7px 8px 0 var(--ink);
+  text-align:center;
+}
+.head{display:flex; gap:14px; align-items:center; text-align:left}
+.logo{width:64px; height:64px; border-radius:var(--wobble2);
+  border:3px solid var(--ink); transform:rotate(-3deg); background:var(--pink)}
+/* Título juvenil/cartoon sin red: redondeadas del sistema si existen */
+h1,.splash-name{font-family:"Baloo 2","Fredoka","Comic Sans MS","Chalkboard SE","Comic Neue",ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  font-weight:900; letter-spacing:.02em}
+h1{margin:0; font-size:2.1rem; line-height:1.05; transform:rotate(-1.6deg);
+  color:var(--purple); text-shadow:3px 3px 0 var(--gold)}
+.tagline{margin:4px 0 0; color:var(--muted); font-size:1rem; font-weight:600}
+
+.status-row{display:flex; gap:10px; align-items:center; justify-content:center; margin:18px 0 6px}
+.badge{padding:5px 16px; border-radius:var(--wobble2); font-weight:800; font-size:.88rem;
+  letter-spacing:.05em; border:3px solid var(--ink); transform:rotate(-1.5deg)}
+.badge-autodj{background:var(--mint); color:var(--ink)}
+.badge-live{background:#ff8fa3; color:var(--ink); animation:pulse 1.6s infinite}
+.badge-soon{background:var(--sky); color:var(--ink)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.65}}
+.listeners{color:var(--muted); font-size:.92rem; font-weight:600}
+
+.now{display:flex; gap:14px; align-items:center; text-align:left; margin:14px 0 4px;
+  background:var(--pink); border:3px solid var(--ink); border-radius:var(--wobble2);
+  box-shadow:4px 5px 0 var(--ink); padding:12px; transform:rotate(.5deg)}
+.art{width:72px; height:72px; border-radius:var(--wobble2); object-fit:cover;
+  background:var(--lav); border:3px solid var(--ink); transform:rotate(2.5deg)}
+.now-label{margin:0; font-size:.78rem; letter-spacing:.14em; text-transform:uppercase;
+  color:var(--purple); font-weight:800}
+.song-title{margin:3px 0 0; font-size:1.18rem; font-weight:800; line-height:1.25}
+.song-artist{margin:2px 0 0; color:var(--muted); font-weight:600}
+
+.eq{display:flex; gap:6px; justify-content:center; align-items:flex-end; height:34px; margin:16px 0 8px}
+.eq span{width:9px; height:8px; border-radius:6px 7px 5px 8px;
+  border:2.5px solid var(--ink); opacity:.45}
+.eq span:nth-child(1){background:var(--pink)} .eq span:nth-child(2){background:var(--gold)}
+.eq span:nth-child(3){background:var(--mint)} .eq span:nth-child(4){background:var(--sky)}
+.eq span:nth-child(5){background:var(--peach)} .eq span:nth-child(6){background:var(--lav)}
+.eq span:nth-child(7){background:var(--pink)}
+.eq.playing span{opacity:1; animation:bounce .9s ease-in-out infinite alternate}
+.eq.playing span:nth-child(2){animation-delay:.12s}.eq.playing span:nth-child(3){animation-delay:.24s}
+.eq.playing span:nth-child(4){animation-delay:.06s}.eq.playing span:nth-child(5){animation-delay:.3s}
+.eq.playing span:nth-child(6){animation-delay:.18s}.eq.playing span:nth-child(7){animation-delay:.36s}
+@keyframes bounce{from{height:8px}to{height:32px}}
+
+/* Botón Play: blob imperfecto dibujado a mano */
+.play{
+  width:118px; height:114px; cursor:pointer;
+  border-radius:52% 48% 55% 45%/48% 55% 45% 52%;
+  border:4px solid var(--ink); background:var(--gold);
+  box-shadow:5px 6px 0 var(--ink); transform:rotate(-2deg);
+  display:inline-flex; align-items:center; justify-content:center;
+  transition:transform .15s ease;
+}
+.play:active{transform:rotate(-2deg) scale(.94); box-shadow:2px 3px 0 var(--ink)}
+.play svg{width:54px; height:54px; fill:var(--ink)}
+.play svg[hidden]{display:none}
+.play[disabled]{filter:grayscale(.45); opacity:.65; cursor:default}
+.state{margin:13px 0 0; color:var(--muted); font-weight:700; min-height:1.3em}
+
+.actions{display:flex; gap:14px; justify-content:center; align-items:center; margin-top:18px; flex-wrap:wrap}
+.action{
+  padding:10px 24px; border-radius:var(--wobble2); cursor:pointer; font-weight:800; font-size:.98rem;
+  color:var(--ink); background:var(--mint); border:3px solid var(--ink);
+  box-shadow:3px 4px 0 var(--ink); transform:rotate(-1deg);
+}
+.action:active{transform:rotate(-1deg) scale(.96); box-shadow:1px 2px 0 var(--ink)}
+.volume{display:flex; gap:8px; align-items:center; color:var(--muted); font-size:.92rem; font-weight:700;
+  background:var(--sky); border:3px solid var(--ink); border-radius:var(--wobble2);
+  padding:8px 14px; transform:rotate(1deg)}
+.volume input{accent-color:var(--purple); width:104px}
+
+.history{text-align:left; margin-top:22px}
+.history h2{font-size:.98rem; letter-spacing:.08em; text-transform:uppercase;
+  color:var(--purple); margin:0 0 9px; transform:rotate(-.8deg)}
+.history ul{list-style:none; margin:0; padding:0}
+.history li{padding:9px 12px; border:3px solid var(--ink); border-radius:var(--wobble2);
+  background:var(--sky); margin-bottom:8px; box-shadow:3px 4px 0 var(--ink)}
+.history li:nth-child(2n){background:var(--mint); transform:rotate(.6deg)}
+.history li:nth-child(2n+1){transform:rotate(-.6deg)}
+.history .h-title{font-weight:700}
+.history .h-artist{color:var(--muted); font-size:.92rem; font-weight:600}
+
+.foot{margin-top:22px; color:var(--muted); font-size:.88rem; font-weight:700}
+
+/* Apertura Created Xandy: entra bonita y se quita sola */
+#splash{
+  position:fixed; inset:0; z-index:10; display:flex; align-items:center; justify-content:center;
+  background:var(--lav);
+  animation:splashOut .5s ease 1.7s forwards;
+}
+.splash-inner{text-align:center; animation:splashIn .7s cubic-bezier(.2,1.4,.4,1) both}
+.splash-icon{width:128px; height:128px; border-radius:var(--wobble);
+  border:4px solid var(--ink); box-shadow:6px 7px 0 var(--ink); transform:rotate(-3deg)}
+.splash-name{margin:18px 0 0; font-size:2.4rem; transform:rotate(-1.6deg);
+  color:var(--purple); text-shadow:3px 3px 0 var(--gold)}
+.splash-credit{margin:7px 0 0; color:var(--ink); letter-spacing:.35em; font-size:.95rem;
+  text-transform:uppercase; font-weight:800}
+@keyframes splashIn{from{opacity:0; transform:scale(.8) translateY(18px) rotate(-3deg)}to{opacity:1; transform:none}}
+@keyframes splashOut{to{opacity:0; visibility:hidden}}
+@media (prefers-reduced-motion:reduce){
+  #splash{animation-duration:.01s; animation-delay:.4s}
+  .splash-inner,.eq.playing span,.badge-live{animation:none}
+}
+
+/* Cintillo de horario */
+.schedule-banner{margin:16px 0 2px; padding:10px 14px; background:var(--peach);
+  border:3px solid var(--ink); border-radius:var(--wobble2); box-shadow:4px 5px 0 var(--ink);
+  font-weight:800; font-size:1rem; line-height:1.3; transform:rotate(-.8deg)}
+
+/* Chat de oyentes */
+.chat{text-align:left; margin-top:24px; background:var(--sky);
+  border:3px solid var(--ink); border-radius:var(--wobble); box-shadow:5px 6px 0 var(--ink);
+  padding:16px 14px 14px; transform:rotate(.4deg)}
+.chat h2{margin:0 0 8px; font-size:1.05rem; color:var(--purple); transform:rotate(-.8deg)}
+.chat-notice{margin:0 0 12px; font-size:.86rem; font-weight:600; color:var(--muted); line-height:1.4}
+.chat-messages{list-style:none; margin:0 0 12px; padding:0; max-height:260px; overflow-y:auto;
+  display:flex; flex-direction:column; gap:8px}
+.chat-messages li{background:var(--cream); border:3px solid var(--ink);
+  border-radius:var(--wobble2); padding:8px 12px; box-shadow:3px 3px 0 var(--ink);
+  font-size:.95rem; line-height:1.35; word-break:break-word}
+.chat-messages li:nth-child(2n){background:var(--pink); transform:rotate(.5deg)}
+.chat-messages li:nth-child(2n+1){transform:rotate(-.5deg)}
+.chat-messages .c-name{font-weight:800; color:var(--purple)}
+.chat-messages .c-time{color:var(--muted); font-size:.78rem; font-weight:600}
+.chat-form{display:flex; flex-direction:column; gap:9px}
+.chat-form input{width:100%; padding:11px 14px; font-size:1rem; font-family:inherit;
+  color:var(--ink); background:#fff; border:3px solid var(--ink); border-radius:var(--wobble2)}
+.chat-form input:focus{outline:3px solid var(--gold); outline-offset:1px}
+.chat-send-row{display:flex; gap:9px}
+.chat-send-row input{flex:1; min-width:0}
+.chat-send{padding:11px 20px; cursor:pointer; font-weight:800; font-size:1rem; font-family:inherit;
+  color:var(--ink); background:var(--gold); border:3px solid var(--ink);
+  border-radius:var(--wobble2); box-shadow:3px 4px 0 var(--ink); transform:rotate(-1deg)}
+.chat-send:active{transform:rotate(-1deg) scale(.96); box-shadow:1px 2px 0 var(--ink)}
