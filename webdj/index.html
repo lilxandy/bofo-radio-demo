@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bofo Radio · Web DJ — Tu radio en línea</title>
+<meta name="description" content="Web DJ propia de Bofo Radio. Tu radio en línea.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="splash" class="splash" aria-hidden="true">
+  <div class="splash-star">⭐</div>
+  <div class="splash-name">Bofo Radio</div>
+  <div class="splash-credit">Created Xandy</div>
+</div>
+
+<header class="top">
+  <div>
+    <h1>Bofo Radio <span class="webdj-tag">Web DJ</span></h1>
+    <p class="tagline">Tu radio en línea</p>
+  </div>
+  <span id="modeBadge" class="badge">MODO DEMO</span>
+</header>
+
+<p id="demoNote" class="demo-note">🎧 Mezclador de verdad en este aparato: tornamesas, efectos, sampler y micrófono suenan aquí.
+Para salir al aire falta el servidor de Oracle; el botón SALIR AL AIRE te lo va a decir sin fingir.</p>
+
+<nav class="mode-toggle" aria-label="Modo de la Web DJ">
+  <button id="modeSimple" type="button" aria-pressed="false">🎙️ Simple</button>
+  <button id="modeFull" type="button" aria-pressed="true">🎚️ Completa</button>
+</nav>
+
+<!-- ===== MODO SIMPLE tipo Spreaker: un botón gigante y ya ===== -->
+<section id="simpleMode" class="card simple-card" aria-label="Modo simple para salir al aire" hidden>
+  <p class="simple-clock">🕘 Tu programa <strong>9 de la noche a 12 de la noche</strong><br>
+    Llevas <strong id="simpleClockElapsed">—</strong> · Te falta <strong id="simpleClockLeft">—</strong></p>
+  <button id="simpleOnAir" class="simple-onair" type="button">🔴<br>ON AIR<br><span>SALIR AL AIRE</span></button>
+  <p id="simpleOnAirStatus" class="hint simple-status" role="status">Todavía no transmites: estás mezclando solo para ti.</p>
+
+  <div class="simple-rec">
+    <button id="simpleRec" class="btn btn-pink big simple-rec-btn" type="button" aria-pressed="false">⏺ Grabar programa</button>
+    <p class="hint" id="simpleRecStatus" role="status">Graba tu voz + música de fondo + sonidos, tal como se escucha. Al terminar se guarda el archivo.</p>
+    <a id="simpleRecLink" class="btn btn-mint big" hidden download="bofo-programa.webm">⬇ Descargar programa grabado</a>
+  </div>
+
+  <div class="simple-mic">
+    <button id="simpleMic" class="btn btn-sky big" type="button">🎙️ Permitir micrófono</button>
+    <canvas id="simpleMicMeter" width="300" height="26" aria-label="Medidor de tu voz"></canvas>
+    <button id="simpleTalk" class="btn btn-pink big" type="button" aria-pressed="false">🗣️ HABLAR</button>
+    <p class="hint" id="simpleMicStatus">HABLAR baja la música sola mientras hablas. Usa audífonos.</p>
+  </div>
+
+  <div class="simple-music">
+    <h2>🎵 Música de fondo</h2>
+    <p class="track" id="simpleTrack">Sin canción todavía</p>
+    <label class="btn btn-sky file-btn">📂 Cargar canción
+      <input id="simpleFile" type="file" accept="audio/*" hidden>
+    </label>
+    <button id="simplePlay" class="btn btn-gold big" type="button">▶ Play</button>
+    <label>Volumen de la música <input id="simpleVol" type="range" min="0" max="100" value="90"></label>
+  </div>
+
+  <div class="simple-pads" aria-label="Sonidos rápidos">
+    <button class="pad simple-pad" id="simplePad0" type="button" style="background:#ffd3e8">📯 Bocina</button>
+    <button class="pad simple-pad" id="simplePad1" type="button" style="background:#c9f2dd">👏 Aplausos</button>
+    <button class="pad simple-pad" id="simplePad2" type="button" style="background:#c7e7ff">🚨 Sirena</button>
+    <button class="pad simple-pad" id="simplePad5" type="button" style="background:#fff3b0">🔔 Campana</button>
+  </div>
+
+  <details class="simple-chat">
+    <summary>💬 Chat de oyentes (toca para abrir)</summary>
+    <p class="hint">Chat de prueba: se guarda solo en este navegador hasta que entre el servidor.</p>
+    <ul id="simpleChatList" class="chat-list"></ul>
+    <div class="chat-form">
+      <input id="simpleChatName" type="text" placeholder="Tu nombre" maxlength="30">
+      <input id="simpleChatText" type="text" placeholder="Escribe un saludo…" maxlength="200">
+      <button id="simpleChatSend" class="btn btn-gold" type="button">Enviar</button>
+    </div>
+  </details>
+</section>
+
+<div id="fullMode">
+
+<section class="card onair-card">
+  <button id="onAirBtn" class="onair" type="button">🔴 SALIR AL AIRE</button>
+  <p id="onAirStatus" class="hint" role="status">Todavía no transmites: estás mezclando solo para ti.</p>
+  <div class="clock-row">
+    <div><span class="now-label">Tu programa</span><strong id="clockName">9 de la noche a 12 de la noche</strong></div>
+    <div><span class="now-label">Llevas</span><strong id="clockElapsed">—</strong></div>
+    <div><span class="now-label">Te falta</span><strong id="clockLeft">—</strong></div>
+  </div>
+  <div class="master-row">
+    <label>Volumen general <input id="masterVol" type="range" min="0" max="100" value="85"></label>
+    <canvas id="meter" width="220" height="22" aria-label="Medidor de nivel"></canvas>
+  </div>
+  <div class="rec-row">
+    <button id="recBtn" class="btn btn-pink" type="button">⏺ Grabar mi mezcla</button>
+    <a id="recLink" class="btn btn-mint" hidden download="bofo-radio-mezcla.webm">⬇ Descargar grabación</a>
+    <span id="recStatus" class="hint"></span>
+  </div>
+</section>
+
+<main class="decks">
+  <section class="card deck deck-a" id="deckA" aria-label="Tornamesa A">
+    <h2>🎚️ Tornamesa A</h2>
+    <div class="platter" id="platterA"><span>⭐</span></div>
+    <p class="track" id="trackA">Sin canción todavía</p>
+    <label class="btn btn-sky file-btn">📂 Cargar canción
+      <input id="fileA" type="file" accept="audio/*" hidden>
+    </label>
+    <p class="hint">o arrastra el archivo aquí</p>
+    <div class="transport">
+      <button class="btn btn-gold big" id="playA" type="button">▶ Play</button>
+      <button class="btn" id="cueA" type="button">⏮ Cue</button>
+      <button class="btn" id="loopA" type="button" aria-pressed="false">🔁 Loop</button>
+    </div>
+    <input id="seekA" type="range" min="0" max="1000" value="0" aria-label="Posición canción A">
+    <p class="times"><span id="timeA">0:00</span> / <span id="durA">0:00</span></p>
+    <label>Volumen A <input id="volA" type="range" min="0" max="100" value="90"></label>
+    <label>Velocidad / pitch <input id="pitchA" type="range" min="50" max="150" value="100"></label>
+    <div class="eq">
+      <label>Graves <input id="eqLowA" type="range" min="-15" max="15" value="0"></label>
+      <label>Medios <input id="eqMidA" type="range" min="-15" max="15" value="0"></label>
+      <label>Agudos <input id="eqHighA" type="range" min="-15" max="15" value="0"></label>
+      <label>Filtro <input id="filterA" type="range" min="-100" max="100" value="0"></label>
+    </div>
+  </section>
+
+  <section class="card mixer" aria-label="Mezclador">
+    <h2>🎛️ Mezclador</h2>
+    <p class="hint">Cruza de la tornamesa A a la B</p>
+    <div class="xfader-row"><strong>A</strong>
+      <input id="xfader" type="range" min="-100" max="100" value="0" aria-label="Crossfader">
+    <strong>B</strong></div>
+    <button id="autoMix" class="btn btn-mint" type="button">✨ Cruzar solo (auto-mix)</button>
+
+    <h3>🎙️ Micrófono</h3>
+    <button id="micBtn" class="btn btn-sky" type="button">Permitir micrófono</button>
+    <button id="talkBtn" class="btn btn-pink big" type="button" aria-pressed="false">🗣️ HABLAR</button>
+    <p class="hint" id="micStatus">HABLAR baja la música sola mientras hablas (talkover).</p>
+    <canvas id="micMeter" width="220" height="16" aria-label="Nivel del micrófono"></canvas>
+
+    <h3>✨ Efectos (se escuchan de verdad)</h3>
+    <div id="fxList"></div>
+  </section>
+
+  <section class="card deck deck-b" id="deckB" aria-label="Tornamesa B">
+    <h2>🎚️ Tornamesa B</h2>
+    <div class="platter" id="platterB"><span>🌙</span></div>
+    <p class="track" id="trackB">Sin canción todavía</p>
+    <label class="btn btn-sky file-btn">📂 Cargar canción
+      <input id="fileB" type="file" accept="audio/*" hidden>
+    </label>
+    <p class="hint">o arrastra el archivo aquí</p>
+    <div class="transport">
+      <button class="btn btn-gold big" id="playB" type="button">▶ Play</button>
+      <button class="btn" id="cueB" type="button">⏮ Cue</button>
+      <button class="btn" id="loopB" type="button" aria-pressed="false">🔁 Loop</button>
+    </div>
+    <input id="seekB" type="range" min="0" max="1000" value="0" aria-label="Posición canción B">
+    <p class="times"><span id="timeB">0:00</span> / <span id="durB">0:00</span></p>
+    <label>Volumen B <input id="volB" type="range" min="0" max="100" value="90"></label>
+    <label>Velocidad / pitch <input id="pitchB" type="range" min="50" max="150" value="100"></label>
+    <div class="eq">
+      <label>Graves <input id="eqLowB" type="range" min="-15" max="15" value="0"></label>
+      <label>Medios <input id="eqMidB" type="range" min="-15" max="15" value="0"></label>
+      <label>Agudos <input id="eqHighB" type="range" min="-15" max="15" value="0"></label>
+      <label>Filtro <input id="filterB" type="range" min="-100" max="100" value="0"></label>
+    </div>
+  </section>
+</main>
+
+<section class="card sampler" aria-label="Botones de sonidos">
+  <h2>🥁 Botones de sonidos</h2>
+  <p class="hint">Sonidos hechos aquí mismo, sin archivos. Toca un pad y suena sobre tu mezcla.</p>
+  <div id="pads" class="pads"></div>
+  <label class="btn btn-sky file-btn">📂 Poner mi sonido en un pad
+    <input id="padFile" type="file" accept="audio/*" hidden>
+  </label>
+  <p class="hint" id="padStatus">El sonido que cargues reemplaza el último pad que tocaste.</p>
+</section>
+
+<section class="card chat" aria-label="Chat de oyentes">
+  <h2>💬 Chat de oyentes</h2>
+  <p class="hint">Chat de prueba: tus mensajes se guardan solo en este navegador. Se conecta de verdad con el servidor cuando Bofo Radio esté al aire.</p>
+  <ul id="chatList" class="chat-list"></ul>
+  <div class="chat-form">
+    <input id="chatName" type="text" placeholder="Tu nombre" maxlength="30">
+    <input id="chatText" type="text" placeholder="Escribe un saludo…" maxlength="200">
+    <button id="chatSend" class="btn btn-gold" type="button">Enviar</button>
+  </div>
+</section>
+</div><!-- /fullMode -->
+
+<footer class="foot">Bofo Radio · Web DJ propia · Tu radio en línea · Created Xandy</footer>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

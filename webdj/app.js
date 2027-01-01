@@ -1,0 +1,444 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const CFG = window.BOFO_WEBDJ || { bridgeUrl: "", programa: { inicio: "21:00", fin: "24:00" } };
+const toast = msg => { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, 4200); };
+setTimeout(() => { $("splash").classList.add("gone");
+  setTimeout(() => $("splash").remove(), 600); }, 1700);
+
+// ---------- Audio: todo real, local, Web Audio API ----------
+let ctx, master, analyser, musicBus, recDest, micAnalyser;
+const fx = {};   // eco, reverb, flanger, distorsion -> {wet, on}
+const decks = {};
+
+function ensureCtx() {
+  if (ctx) { if (ctx.state === "suspended") ctx.resume(); return ctx; }
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  master = ctx.createGain(); master.gain.value = $("masterVol").value / 100;
+  analyser = ctx.createAnalyser(); analyser.fftSize = 256;
+  master.connect(analyser); analyser.connect(ctx.destination);
+  recDest = ctx.createMediaStreamDestination(); master.connect(recDest);
+  musicBus = ctx.createGain(); musicBus.gain.value = 1;
+  musicBus.connect(master); // señal limpia
+  buildFx();
+  makeDeck("A"); makeDeck("B");
+  drawMeters();
+  return ctx;
+}
+
+function impulse(dur = 2.2, decay = 2.6) {
+  const rate = ctx.sampleRate, len = rate * dur, buf = ctx.createBuffer(2, len, rate);
+  for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay); }
+  return buf;
+}
+function buildFx() {
+  const mk = (name, build) => { const input = ctx.createGain(), wet = ctx.createGain(); wet.gain.value = 0;
+    musicBus.connect(input); build(input, wet); wet.connect(master); fx[name] = { input, wet, on: false, amount: .5 }; };
+  mk("eco", (i, w) => { const d = ctx.createDelay(2); d.delayTime.value = .34;
+    const fb = ctx.createGain(); fb.gain.value = .42; const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 2600;
+    i.connect(d); d.connect(lp); lp.connect(fb); fb.connect(d); d.connect(w); });
+  mk("reverb", (i, w) => { const c = ctx.createConvolver(); c.buffer = impulse(); i.connect(c); c.connect(w); });
+  mk("flanger", (i, w) => { const d = ctx.createDelay(.05); d.delayTime.value = .004;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = .35; const lg = ctx.createGain(); lg.gain.value = .0022;
+    lfo.connect(lg); lg.connect(d.delayTime); lfo.start();
+    const fb = ctx.createGain(); fb.gain.value = .35; i.connect(d); d.connect(fb); fb.connect(d); d.connect(w); });
+  mk("distorsion", (i, w) => { const ws = ctx.createWaveShaper(); const curve = new Float32Array(512);
+    for (let n = 0; n < 512; n++) { const x = n / 256 - 1; curve[n] = Math.tanh(2.4 * x); }
+    ws.curve = curve; const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 4200;
+    i.connect(ws); ws.connect(lp); lp.connect(w); });
+}
+function applyFx(name) { const f = fx[name]; if (!f) return;
+  f.wet.gain.setTargetAtTime(f.on ? f.amount * .8 : 0, ctx.currentTime, .05); }
+
+// ---------- Tornamesas ----------
+function makeDeck(id) {
+  const eq = t => { const f = ctx.createBiquadFilter(); f.type = t; return f; };
+  const low = eq("lowshelf"); low.frequency.value = 220;
+  const mid = eq("peaking"); mid.frequency.value = 1000; mid.Q.value = .8;
+  const high = eq("highshelf"); high.frequency.value = 4200;
+  const filter = eq("lowpass"); filter.frequency.value = 20000;
+  const gain = ctx.createGain(); gain.gain.value = .9;
+  const xgain = ctx.createGain(); xgain.gain.value = Math.SQRT1_2;
+  low.connect(mid); mid.connect(high); high.connect(filter); filter.connect(gain); gain.connect(xgain); xgain.connect(musicBus);
+  decks[id] = { id, low, mid, high, filter, gain, xgain, buffer: null, source: null, playing: false,
+    startedAt: 0, offset: 0, rate: 1, loop: false, name: "" };
+}
+const pos = d => !d.buffer ? 0 : d.playing
+  ? Math.min(d.buffer.duration, d.offset + (ctx.currentTime - d.startedAt) * d.rate)
+  : d.offset;
+function stopSource(d) { if (d.source) { try { d.source.onended = null; d.source.stop(); } catch (e) {} d.source = null; } }
+function startDeck(d, at) {
+  stopSource(d);
+  const s = ctx.createBufferSource(); s.buffer = d.buffer; s.playbackRate.value = d.rate;
+  if (d.loop) { s.loop = true; s.loopStart = Math.max(0, at); s.loopEnd = Math.min(d.buffer.duration, at + 4); }
+  s.connect(d.low); d.source = s; d.offset = at; d.startedAt = ctx.currentTime;
+  s.onended = () => { if (d.playing && !d.loop) { d.playing = false; d.offset = 0; paintDeck(d); } };
+  s.start(0, at % d.buffer.duration); d.playing = true; paintDeck(d);
+}
+function paintDeck(d) {
+  $("play" + d.id).textContent = d.playing ? "⏸ Pausa" : "▶ Play";
+  $("platter" + d.id).classList.toggle("spinning", d.playing);
+  $("track" + d.id).textContent = d.name || "Sin canción todavía";
+  $("dur" + d.id).textContent = fmt(d.buffer ? d.buffer.duration : 0);
+}
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+async function loadFile(d, file) {
+  ensureCtx();
+  try { d.buffer = await ctx.decodeAudioData(await file.arrayBuffer()); }
+  catch (e) { toast("Ese archivo no se pudo leer como audio 😅 Prueba con MP3 o WAV."); return; }
+  d.name = file.name; d.offset = 0; d.playing = false; stopSource(d); paintDeck(d);
+  toast(`🎵 ${file.name} lista en la tornamesa ${d.id}`);
+}
+function wireDeck(id) {
+  const d = () => { ensureCtx(); return decks[id]; };
+  $("file" + id).addEventListener("change", e => { if (e.target.files[0]) loadFile(d(), e.target.files[0]); });
+  const card = $("deck" + id);
+  card.addEventListener("dragover", e => { e.preventDefault(); card.classList.add("drag-over"); });
+  card.addEventListener("dragleave", () => card.classList.remove("drag-over"));
+  card.addEventListener("drop", e => { e.preventDefault(); card.classList.remove("drag-over");
+    const f = e.dataTransfer.files[0]; if (f) loadFile(d(), f); });
+  $("play" + id).addEventListener("click", () => { const dk = d();
+    if (!dk.buffer) { toast(`Primero carga una canción en la tornamesa ${id} 📂`); return; }
+    if (dk.playing) { dk.offset = pos(dk); dk.playing = false; stopSource(dk); paintDeck(dk); }
+    else startDeck(dk, dk.offset >= dk.buffer.duration ? 0 : dk.offset); });
+  $("cue" + id).addEventListener("click", () => { const dk = d(); if (!dk.buffer) return;
+    if (dk.playing) startDeck(dk, 0); else { dk.offset = 0; paintDeck(dk); } });
+  $("loop" + id).addEventListener("click", e => { const dk = d(); dk.loop = !dk.loop;
+    e.currentTarget.setAttribute("aria-pressed", dk.loop);
+    toast(dk.loop ? `🔁 Loop de 4 segundos en ${id}` : `Loop apagado en ${id}`);
+    if (dk.buffer && dk.playing) startDeck(dk, pos(dk)); });
+  $("seek" + id).addEventListener("input", e => { const dk = d(); if (!dk.buffer) return;
+    const at = e.target.value / 1000 * dk.buffer.duration;
+    if (dk.playing) startDeck(dk, at); else dk.offset = at; });
+  $("vol" + id).addEventListener("input", e => d().gain.gain.value = e.target.value / 100);
+  $("pitch" + id).addEventListener("input", e => { const dk = d(); dk.rate = e.target.value / 100;
+    if (dk.source) { dk.offset = pos(dk); dk.startedAt = ctx.currentTime; dk.source.playbackRate.value = dk.rate; } });
+  $("eqLow" + id).addEventListener("input", e => d().low.gain.value = +e.target.value);
+  $("eqMid" + id).addEventListener("input", e => d().mid.gain.value = +e.target.value);
+  $("eqHigh" + id).addEventListener("input", e => d().high.gain.value = +e.target.value);
+  $("filter" + id).addEventListener("input", e => { const dk = d(), v = +e.target.value;
+    if (v === 0) { dk.filter.type = "lowpass"; dk.filter.frequency.value = 20000; }
+    else if (v < 0) { dk.filter.type = "lowpass"; dk.filter.frequency.value = 20000 * Math.pow(120 / 20000, -v / 100); }
+    else { dk.filter.type = "highpass"; dk.filter.frequency.value = 30 * Math.pow(6000 / 30, v / 100); } });
+}
+wireDeck("A"); wireDeck("B");
+setInterval(() => { if (!ctx) return; for (const id of ["A", "B"]) { const d = decks[id]; if (!d.buffer) continue;
+  $("time" + id).textContent = fmt(pos(d));
+  if (document.activeElement !== $("seek" + id)) $("seek" + id).value = pos(d) / d.buffer.duration * 1000; } }, 250);
+
+// ---------- Crossfader ----------
+function applyXfader() { ensureCtx(); const v = $("xfader").value / 100, a = (v + 1) / 2;
+  decks.A.xgain.gain.value = Math.cos(a * Math.PI / 2);
+  decks.B.xgain.gain.value = Math.sin(a * Math.PI / 2); }
+$("xfader").addEventListener("input", applyXfader);
+$("autoMix").addEventListener("click", () => { ensureCtx();
+  const from = +$("xfader").value, to = from <= 0 ? 100 : -100, t0 = performance.now();
+  const step = t => { const k = Math.min(1, (t - t0) / 4000);
+    $("xfader").value = from + (to - from) * k; applyXfader();
+    if (k < 1) requestAnimationFrame(step); else toast(to > 0 ? "✨ Ya suena la tornamesa B" : "✨ Ya suena la tornamesa A"); };
+  requestAnimationFrame(step); });
+$("masterVol").addEventListener("input", e => { ensureCtx(); master.gain.value = e.target.value / 100; });
+
+// ---------- Panel de efectos ----------
+const FX_UI = [["eco", "🌊 Eco"], ["reverb", "🏛️ Reverb"], ["flanger", "🌀 Flanger"], ["distorsion", "🎸 Distorsión suave"]];
+for (const [name, label] of FX_UI) {
+  const row = document.createElement("div"); row.className = "fx-row";
+  row.innerHTML = `<button class="btn" type="button" id="fx-${name}" aria-pressed="false">${label}</button>
+    <label>Cantidad <input type="range" id="fxamt-${name}" min="0" max="100" value="50"></label>`;
+  $("fxList").appendChild(row);
+  row.querySelector("button").addEventListener("click", e => { ensureCtx();
+    fx[name].on = !fx[name].on; e.currentTarget.setAttribute("aria-pressed", fx[name].on); applyFx(name); });
+  row.querySelector("input").addEventListener("input", e => { ensureCtx();
+    fx[name].amount = e.target.value / 100; applyFx(name); });
+}
+
+// ---------- Sampler: sonidos sintetizados, sin archivos ----------
+const PADS = [
+  ["📯 Bocina", "#ffd3e8", () => tone([392, 494, 587], .7, "sawtooth", .22)],
+  ["👏 Aplausos", "#c9f2dd", () => noise(.9, 1800, .3, true)],
+  ["🚨 Sirena", "#c7e7ff", () => sweep(650, 1250, 1.1, "triangle", .2)],
+  ["🥁 Redoble", "#ffe0c2", () => { for (let i = 0; i < 14; i++) setTimeout(() => noise(.05, 3200, .28), i * 70); }],
+  ["💨 Whoosh", "#e6dcff", () => sweepNoise(300, 3600, .7)],
+  ["🔔 Campana", "#fff3b0", () => tone([1318, 1975], 1.4, "sine", .2)],
+];
+let lastPad = 0; const padBuffers = {};
+function tone(freqs, dur, type, vol) { ensureCtx(); const g = ctx.createGain();
+  g.gain.setValueAtTime(vol, ctx.currentTime); g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + dur);
+  g.connect(musicBus);
+  for (const f of freqs) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f;
+    o.connect(g); o.start(); o.stop(ctx.currentTime + dur); } }
+function noise(dur, freq, vol, bursts) { ensureCtx();
+  const len = ctx.sampleRate * dur, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (bursts ? (Math.sin(i / 900) > .2 ? 1 : .15) : 1 - i / len);
+  const s = ctx.createBufferSource(); s.buffer = buf;
+  const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = freq;
+  const g = ctx.createGain(); g.gain.value = vol;
+  s.connect(f); f.connect(g); g.connect(musicBus); s.start(); }
+function sweep(a, b, dur, type, vol) { ensureCtx(); const o = ctx.createOscillator(); o.type = type;
+  o.frequency.setValueAtTime(a, ctx.currentTime);
+  o.frequency.linearRampToValueAtTime(b, ctx.currentTime + dur / 2);
+  o.frequency.linearRampToValueAtTime(a, ctx.currentTime + dur);
+  const g = ctx.createGain(); g.gain.value = vol; o.connect(g); g.connect(musicBus);
+  o.start(); o.stop(ctx.currentTime + dur); }
+function sweepNoise(a, b, dur) { ensureCtx();
+  const len = ctx.sampleRate * dur, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const s = ctx.createBufferSource(); s.buffer = buf;
+  const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 2;
+  f.frequency.setValueAtTime(a, ctx.currentTime);
+  f.frequency.exponentialRampToValueAtTime(b, ctx.currentTime + dur);
+  const g = ctx.createGain(); g.gain.setValueAtTime(.001, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(.35, ctx.currentTime + dur / 2);
+  g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + dur);
+  s.connect(f); f.connect(g); g.connect(musicBus); s.start(); }
+PADS.forEach(([label, color, play], i) => {
+  const b = document.createElement("button"); b.type = "button"; b.className = "pad";
+  b.style.background = color; b.textContent = label; b.id = "pad" + i;
+  b.addEventListener("click", () => { ensureCtx(); lastPad = i;
+    if (padBuffers[i]) { const s = ctx.createBufferSource(); s.buffer = padBuffers[i];
+      const g = ctx.createGain(); g.gain.value = .9; s.connect(g); g.connect(musicBus); s.start(); }
+    else play(); });
+  $("pads").appendChild(b);
+});
+$("padFile").addEventListener("change", async e => { const f = e.target.files[0]; if (!f) return; ensureCtx();
+  try { padBuffers[lastPad] = await ctx.decodeAudioData(await f.arrayBuffer());
+    $("pad" + lastPad).textContent = "⭐ " + f.name.slice(0, 22);
+    $("padStatus").textContent = `Tu sonido quedó en el pad ${lastPad + 1}. Tócalo y suena.`; }
+  catch (err) { toast("Ese archivo no se pudo leer como audio 😅"); } });
+
+// ---------- Micrófono + talkover ----------
+let micStream = null, talking = false;
+$("micBtn").addEventListener("click", async () => { ensureCtx();
+  if (micStream) { toast("Tu micrófono ya está permitido 🎙️"); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $("micStatus").textContent = "Este navegador no deja usar micrófono aquí. Necesita conexión segura (https) y permiso."; return; }
+  try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const src = ctx.createMediaStreamSource(micStream);
+    micAnalyser = ctx.createAnalyser(); micAnalyser.fftSize = 256;
+    const micGain = ctx.createGain(); micGain.gain.value = .9;
+    src.connect(micAnalyser); src.connect(micGain); micGain.connect(master);
+    $("micStatus").textContent = "Micrófono listo 🎙️ Usa audífonos y toca HABLAR para bajar la música.";
+    $("micBtn").textContent = "🎙️ Micrófono permitido";
+  } catch (e) { $("micStatus").textContent = "No diste permiso de micrófono, y no pasa nada: la música sigue. Si quieres hablar, toca Permitir y acepta."; } });
+$("talkBtn").addEventListener("click", e => { ensureCtx(); talking = !talking;
+  e.currentTarget.setAttribute("aria-pressed", talking);
+  e.currentTarget.textContent = talking ? "🗣️ HABLANDO… (toca para soltar)" : "🗣️ HABLAR";
+  musicBus.gain.setTargetAtTime(talking ? .18 : 1, ctx.currentTime, .08);
+  if (talking && !micStream) toast("La música ya bajó. Permite el micrófono para que se escuche tu voz 🎙️"); });
+
+// ---------- Medidores ----------
+function drawMeters() {
+  const draw = (cv, an, color) => { if (!cv) return; const g = cv.getContext("2d");
+    g.clearRect(0, 0, cv.width, cv.height);
+    let level = 0;
+    if (an) { const data = new Uint8Array(an.frequencyBinCount); an.getByteTimeDomainData(data);
+      for (const v of data) level = Math.max(level, Math.abs(v - 128) / 128); }
+    g.fillStyle = color; g.fillRect(3, 3, (cv.width - 6) * Math.min(1, level * 1.6), cv.height - 6); };
+  const loop = () => { draw($("meter"), analyser, "#7b3fe4"); draw($("micMeter"), micAnalyser, "#ff5d73");
+    draw($("simpleMicMeter"), micAnalyser, "#ff5d73");
+    requestAnimationFrame(loop); };
+  loop();
+}
+
+// ---------- Grabar la mezcla / programa (mismo grabador en simple y completa) ----------
+// recDest cuelga del master: graba voz + música + sonidos + efectos, tal como se escucha.
+let recorder = null, recChunks = [], lastBlob = null;
+let recStartedAt = 0, recTimer = null, recFilename = "", lastRecFilename = "";
+const recExt = mime => /mp4|m4a/.test(mime || "") ? "m4a" : /ogg/.test(mime || "") ? "ogg" : "webm";
+function recName(mime) { const d = new Date(), z = n => String(n).padStart(2, "0");
+  return `bofo-programa-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.${recExt(mime)}`; }
+const fmtRec = ms => { const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
+function paintRec(statusText) {
+  const recording = !!(recorder && recorder.state === "recording");
+  const elapsed = recording ? fmtRec(Date.now() - recStartedAt) : "0:00:00";
+  const sb = $("simpleRec"), fb = $("recBtn");
+  if (sb) { sb.textContent = recording ? `⏹ Terminar y guardar · ${elapsed}` : "⏺ Grabar programa";
+    sb.classList.toggle("recording", recording); sb.setAttribute("aria-pressed", recording); }
+  if (fb) fb.textContent = recording ? `⏹ Detener grabación · ${elapsed}` : "⏺ Grabar mi mezcla";
+  if (statusText) { $("recStatus").textContent = statusText;
+    const ss = $("simpleRecStatus"); if (ss) ss.textContent = statusText; }
+}
+async function saveRecording(blob, filename) {
+  // En la app Cabina Bofo (WebView) el puente guarda en Descargas/BofoRadio;
+  // en navegador normal se descarga el archivo.
+  const bridge = window.BofoCabina;
+  if (bridge && bridge.beginRecording) {
+    try {
+      if (!bridge.beginRecording(filename, blob.type || "audio/webm")) throw new Error("bridge");
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      for (let i = 0; i < buf.length; i += 192 * 1024) {
+        let bin = ""; const part = buf.subarray(i, i + 192 * 1024);
+        for (let j = 0; j < part.length; j += 32768)
+          bin += String.fromCharCode.apply(null, part.subarray(j, j + 32768));
+        if (!bridge.recordingChunk(btoa(bin))) throw new Error("chunk");
+      }
+      if (!bridge.finishRecording()) throw new Error("finish");
+      return "app";
+    } catch (e) { /* cae a descarga normal */ }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  return "descarga";
+}
+function toggleRecording() { ensureCtx();
+  if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+  recChunks = []; recorder = new MediaRecorder(recDest.stream);
+  recFilename = recName(recorder.mimeType);
+  recorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
+  recorder.onstop = async () => {
+    clearInterval(recTimer); recTimer = null;
+    lastBlob = new Blob(recChunks, { type: recorder.mimeType || "audio/webm" });
+    lastRecFilename = recFilename;
+    const url = URL.createObjectURL(lastBlob);
+    for (const id of ["recLink", "simpleRecLink"]) { const a = $(id);
+      if (a) { a.href = url; a.download = lastRecFilename; a.hidden = false; } }
+    paintRec(`Guardando tu programa (${Math.round(lastBlob.size / 1024)} KB)…`);
+    const where = await saveRecording(lastBlob, lastRecFilename);
+    paintRec(where === "app"
+      ? `✅ Programa guardado en Descargas/BofoRadio: ${lastRecFilename} (${Math.round(lastBlob.size / 1024)} KB).`
+      : `✅ Programa guardado: ${lastRecFilename} (${Math.round(lastBlob.size / 1024)} KB). Si no bajó solo, toca Descargar.`);
+    toast("🎙️ Programa grabado y guardado ♥"); };
+  recorder.start(250); recStartedAt = Date.now();
+  paintRec("⏺ Grabando tu programa… tu voz, la música y los sonidos quedan guardados.");
+  clearInterval(recTimer); recTimer = setInterval(() => paintRec(), 500); }
+$("recBtn").addEventListener("click", toggleRecording);
+$("simpleRec").addEventListener("click", toggleRecording);
+
+// ---------- SALIR AL AIRE (honesto) ----------
+let ws = null, airRecorder = null, onAir = false;
+$("onAirBtn").addEventListener("click", () => {
+  if (onAir) { stopAir(); return; }
+  if (!CFG.bridgeUrl) {
+    $("onAirStatus").textContent = "Todavía falta el servidor de Oracle para salir al aire de verdad. Tu mezcla suena aquí, pero aún no se transmite a nadie. En cuanto el servidor entre, este mismo botón te pone EN VIVO.";
+    toast("📻 Falta el servidor: todavía no transmites, pero tu mezclador ya funciona completo.");
+    return;
+  }
+  ensureCtx();
+  ws = new WebSocket(CFG.bridgeUrl);
+  ws.onopen = () => { ws.send(JSON.stringify({ type: "auth", user: CFG.djUser || "" }));
+    airRecorder = new MediaRecorder(recDest.stream);
+    airRecorder.ondataavailable = e => { if (e.data.size && ws.readyState === 1) ws.send(e.data); };
+    airRecorder.start(500); onAir = true; paintAir(); };
+  ws.onclose = () => { if (onAir) stopAir(); };
+  ws.onerror = () => { $("onAirStatus").textContent = "No se pudo conectar con el servidor. Revisa tu internet e inténtalo otra vez."; };
+});
+function stopAir() { onAir = false;
+  if (airRecorder && airRecorder.state !== "inactive") airRecorder.stop();
+  if (ws) ws.close(); ws = null; paintAir(); }
+function paintAir() {
+  $("onAirBtn").textContent = onAir ? "⏹ TERMINAR PROGRAMA" : "🔴 SALIR AL AIRE";
+  $("onAirBtn").classList.toggle("live", onAir);
+  $("modeBadge").textContent = onAir ? "EN VIVO" : "MODO DEMO";
+  $("modeBadge").classList.toggle("live", onAir);
+  $("onAirStatus").textContent = onAir
+    ? "¡Estás al aire en Bofo Radio! 🎉 Al terminar, el AutoDJ regresa solo."
+    : "Todavía no transmites: estás mezclando solo para ti.";
+  syncSimple();
+}
+
+// ---------- Reloj de programa 9pm–12am ----------
+function paintClock() {
+  const [ih, im] = (CFG.programa.inicio || "21:00").split(":").map(Number);
+  const now = new Date(); const start = new Date(now); start.setHours(ih, im, 0, 0);
+  const end = new Date(start); end.setHours(24, 0, 0, 0);
+  const fmtH = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min` : fmt(s);
+  if (now < start) { $("clockElapsed").textContent = "aún no empieza";
+    $("clockLeft").textContent = fmtH((start - now) / 1000) + " para empezar"; }
+  else if (now > end) { $("clockElapsed").textContent = "ya terminó"; $("clockLeft").textContent = "—"; }
+  else { $("clockElapsed").textContent = fmtH((now - start) / 1000);
+    $("clockLeft").textContent = fmtH((end - now) / 1000); }
+  $("simpleClockElapsed").textContent = $("clockElapsed").textContent;
+  $("simpleClockLeft").textContent = $("clockLeft").textContent;
+}
+paintClock(); setInterval(paintClock, 1000);
+
+// ---------- Chat demo (localStorage, honesto) ----------
+const CHAT_KEY = "bofo-webdj-chat", NAME_KEY = "bofo-webdj-nombre";
+const loadChat = () => { try { return JSON.parse(localStorage.getItem(CHAT_KEY)) || []; } catch (e) { return []; } };
+function paintChat() { for (const ul of [$("chatList"), $("simpleChatList")]) { if (!ul) continue;
+    ul.innerHTML = "";
+    for (const m of loadChat()) { const li = document.createElement("li");
+      li.textContent = `${m.name}: ${m.text} · ${m.time}`; ul.appendChild(li); } } }
+$("chatName").value = localStorage.getItem(NAME_KEY) || "";
+$("simpleChatName").value = localStorage.getItem(NAME_KEY) || "";
+function sendChat(nameEl, textEl) {
+  const name = nameEl.value.trim() || "Oyente", text = textEl.value.trim();
+  if (!text) return;
+  localStorage.setItem(NAME_KEY, name);
+  $("chatName").value = name; $("simpleChatName").value = name;
+  const msgs = loadChat();
+  msgs.push({ name, text, time: new Date().toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" }) });
+  localStorage.setItem(CHAT_KEY, JSON.stringify(msgs.slice(-50)));
+  textEl.value = ""; paintChat(); }
+$("chatSend").addEventListener("click", () => sendChat($("chatName"), $("chatText")));
+$("simpleChatSend").addEventListener("click", () => sendChat($("simpleChatName"), $("simpleChatText")));
+paintChat();
+
+// ---------- Modo SIMPLE tipo Spreaker (mismo motor, cara sencilla) ----------
+// No duplica audio: delega en ON AIR, micrófono/talkover, Deck A y pads ya existentes.
+const MODE_KEY = "bofo-webdj-modo";
+let uiMode = "completa";
+function setMode(m, save = true) {
+  uiMode = m === "simple" ? "simple" : "completa";
+  document.body.dataset.mode = uiMode;
+  $("simpleMode").hidden = uiMode !== "simple";
+  $("modeSimple").setAttribute("aria-pressed", uiMode === "simple");
+  $("modeFull").setAttribute("aria-pressed", uiMode === "completa");
+  if (save) { try { localStorage.setItem(MODE_KEY, uiMode); } catch (e) {} }
+  syncSimple();
+}
+window.BOFO_SET_MODE = m => setMode(m); // la app Cabina Bofo entra directo a cada modo
+function syncSimple() {
+  const b = $("simpleOnAir"); if (!b) return;
+  b.innerHTML = onAir ? "⏹<br>ON AIR<br><span>TERMINAR PROGRAMA</span>"
+                      : "🔴<br>ON AIR<br><span>SALIR AL AIRE</span>";
+  b.classList.toggle("live", onAir);
+  $("simpleOnAirStatus").textContent = $("onAirStatus").textContent;
+  $("simpleMicStatus").textContent = $("micStatus").textContent;
+  $("simpleTrack").textContent = $("trackA").textContent;
+  $("simplePlay").textContent = $("playA").textContent;
+  const t = $("simpleTalk");
+  t.setAttribute("aria-pressed", $("talkBtn").getAttribute("aria-pressed"));
+  t.textContent = $("talkBtn").textContent;
+  if (document.activeElement !== $("simpleVol")) $("simpleVol").value = $("volA").value;
+}
+$("modeSimple").addEventListener("click", () => setMode("simple"));
+$("modeFull").addEventListener("click", () => setMode("completa"));
+$("simpleOnAir").addEventListener("click", () => { $("onAirBtn").click(); syncSimple(); });
+$("simpleMic").addEventListener("click", async () => { $("micBtn").click();
+  setTimeout(syncSimple, 600); });
+$("simpleTalk").addEventListener("click", () => { $("talkBtn").click(); syncSimple(); });
+$("simplePlay").addEventListener("click", () => { $("playA").click(); setTimeout(syncSimple, 120); });
+$("simpleFile").addEventListener("change", e => { if (!e.target.files[0]) return; ensureCtx();
+  loadFile(decks.A, e.target.files[0]).then(() => setTimeout(syncSimple, 150)); });
+$("simpleVol").addEventListener("input", e => { const v = $("volA");
+  v.value = e.target.value; v.dispatchEvent(new Event("input")); });
+for (const i of [0, 1, 2, 5])
+  $("simplePad" + i).addEventListener("click", () => $("pad" + i).click());
+// Espejo en vivo de estados que cambian desde el modo completa
+new MutationObserver(syncSimple).observe($("onAirStatus"), { childList: true });
+new MutationObserver(syncSimple).observe($("micStatus"), { childList: true });
+new MutationObserver(syncSimple).observe($("trackA"), { childList: true });
+new MutationObserver(syncSimple).observe($("playA"), { childList: true });
+setInterval(syncSimple, 1000);
+// Arranque: ?modo=simple|completa manda (app Cabina Bofo); si no, lo recordado.
+const urlMode = new URLSearchParams(location.search).get("modo");
+let savedMode = null; try { savedMode = localStorage.getItem(MODE_KEY); } catch (e) {}
+setMode(urlMode || savedMode || "completa");
+
+// ---------- Ganchos para pruebas locales ----------
+window.BOFO_WEBDJ_TEST = {
+  loadTone(id, freq, seconds = 6) { ensureCtx(); const d = decks[id];
+    const buf = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate), ch = buf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) ch[i] = Math.sin(2 * Math.PI * freq * i / ctx.sampleRate) * .5;
+    d.buffer = buf; d.name = `Tono de prueba ${freq} Hz`; d.offset = 0; paintDeck(d); return true; },
+  state() { return { ctx: ctx ? ctx.state : "sin-crear",
+    A: decks.A ? { playing: decks.A.playing, xgain: decks.A.xgain.gain.value } : null,
+    B: decks.B ? { playing: decks.B.playing, xgain: decks.B.xgain.gain.value } : null,
+    musicGain: musicBus ? musicBus.gain.value : null,
+    fx: Object.fromEntries(Object.entries(fx).map(([k, v]) => [k, { on: v.on, wet: v.wet.gain.value }])),
+    talking, onAir, mode: uiMode, recBlob: lastBlob ? lastBlob.size : 0,
+    recording: !!(recorder && recorder.state === "recording"), recFilename: lastRecFilename }; }
+};
