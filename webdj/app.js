@@ -61,32 +61,82 @@ function makeDeck(id) {
   const xgain = ctx.createGain(); xgain.gain.value = Math.SQRT1_2;
   low.connect(mid); mid.connect(high); high.connect(filter); filter.connect(gain); gain.connect(xgain); xgain.connect(musicBus);
   decks[id] = { id, low, mid, high, filter, gain, xgain, buffer: null, source: null, playing: false,
-    startedAt: 0, offset: 0, rate: 1, loop: false, name: "" };
+    startedAt: 0, offset: 0, rate: 1, loop: false, loopStart: 0, name: "",
+    el: null, elSource: null, objectUrl: null, mode: null, duration: 0 };
 }
-const pos = d => !d.buffer ? 0 : d.playing
-  ? Math.min(d.buffer.duration, d.offset + (ctx.currentTime - d.startedAt) * d.rate)
-  : d.offset;
+const deckDur = d => d.mode === "element" ? (d.duration || (d.el && isFinite(d.el.duration) ? d.el.duration : 0))
+  : d.buffer ? d.buffer.duration : 0;
+const hasTrack = d => d.mode === "element" ? !!d.el : !!d.buffer;
+const pos = d => !hasTrack(d) ? 0 : d.mode === "element" ? (d.el.currentTime || 0)
+  : d.playing ? Math.min(deckDur(d), d.offset + (ctx.currentTime - d.startedAt) * d.rate) : d.offset;
 function stopSource(d) { if (d.source) { try { d.source.onended = null; d.source.stop(); } catch (e) {} d.source = null; } }
+function pauseDeck(d) { if (d.mode === "element" && d.el) d.el.pause();
+  d.offset = pos(d); d.playing = false; stopSource(d); paintDeck(d); }
 function startDeck(d, at) {
   stopSource(d);
+  if (d.mode === "element") {
+    d.el.currentTime = Math.max(0, Math.min(at, Math.max(0, deckDur(d) - .05)));
+    d.el.playbackRate = d.rate; d.loopStart = d.el.currentTime;
+    d.offset = d.el.currentTime; d.playing = true; paintDeck(d);
+    d.el.play().catch(() => { d.playing = false; paintDeck(d);
+      toast("No se pudo reproducir ese archivo 😅 Prueba con otro audio."); });
+    return;
+  }
   const s = ctx.createBufferSource(); s.buffer = d.buffer; s.playbackRate.value = d.rate;
-  if (d.loop) { s.loop = true; s.loopStart = Math.max(0, at); s.loopEnd = Math.min(d.buffer.duration, at + 4); }
+  if (d.loop) { s.loop = true; s.loopStart = Math.max(0, at); s.loopEnd = Math.min(deckDur(d), at + 4); }
   s.connect(d.low); d.source = s; d.offset = at; d.startedAt = ctx.currentTime;
   s.onended = () => { if (d.playing && !d.loop) { d.playing = false; d.offset = 0; paintDeck(d); } };
-  s.start(0, at % d.buffer.duration); d.playing = true; paintDeck(d);
+  s.start(0, at % deckDur(d)); d.playing = true; paintDeck(d);
 }
 function paintDeck(d) {
   $("play" + d.id).textContent = d.playing ? "⏸ Pausa" : "▶ Play";
   $("platter" + d.id).classList.toggle("spinning", d.playing);
   $("track" + d.id).textContent = d.name || "Sin canción todavía";
-  $("dur" + d.id).textContent = fmt(d.buffer ? d.buffer.duration : 0);
+  $("dur" + d.id).textContent = fmt(deckDur(d));
 }
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+function clearElement(d) { if (d.el) { d.el.pause(); d.el.removeAttribute("src"); d.el.load(); }
+  if (d.objectUrl) { URL.revokeObjectURL(d.objectUrl); d.objectUrl = null; } }
+// Respaldo M4A/AAC: en el WebView de Android decodeAudioData a veces rechaza
+// M4A aunque el aparato sí lo reproduce. El <audio> entra por la misma cadena
+// (EQ -> filtro -> volumen -> crossfader -> efectos/talkover/grabación).
+async function loadViaElement(d, file) {
+  if (!d.el) {
+    d.el = new Audio(); d.el.preload = "auto"; d.el.crossOrigin = "anonymous";
+    if ("preservesPitch" in d.el) d.el.preservesPitch = false;
+    d.elSource = ctx.createMediaElementSource(d.el); d.elSource.connect(d.low);
+    d.el.addEventListener("ended", () => { if (d.mode === "element" && !d.loop) {
+      d.playing = false; d.offset = 0; paintDeck(d); } });
+  }
+  clearElement(d);
+  d.objectUrl = URL.createObjectURL(file);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), 10000);
+    const ok = () => { cleanup(); resolve(); };
+    const bad = () => { cleanup(); reject(new Error("error")); };
+    const cleanup = () => { clearTimeout(timer);
+      d.el.removeEventListener("loadedmetadata", ok);
+      d.el.removeEventListener("canplay", ok);
+      d.el.removeEventListener("error", bad); };
+    d.el.addEventListener("loadedmetadata", ok);
+    d.el.addEventListener("canplay", ok);
+    d.el.addEventListener("error", bad);
+    d.el.src = d.objectUrl; d.el.load();
+  });
+  d.mode = "element"; d.buffer = null;
+  d.duration = isFinite(d.el.duration) ? d.el.duration : 0;
+}
 async function loadFile(d, file) {
   ensureCtx();
-  try { d.buffer = await ctx.decodeAudioData(await file.arrayBuffer()); }
-  catch (e) { toast("Ese archivo no se pudo leer como audio 😅 Prueba con MP3 o WAV."); return; }
-  d.name = file.name; d.offset = 0; d.playing = false; stopSource(d); paintDeck(d);
+  pauseDeck(d);
+  try { d.buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+    d.mode = "buffer"; d.duration = d.buffer.duration; clearElement(d); }
+  catch (e) {
+    try { await loadViaElement(d, file); }
+    catch (e2) { d.mode = null; d.buffer = null; d.name = ""; clearElement(d); paintDeck(d);
+      toast(`No se pudo leer «${file.name}» como audio 😅 Prueba con MP3, M4A o WAV.`); return; }
+  }
+  d.name = file.name; d.offset = 0; d.playing = false; paintDeck(d);
   toast(`🎵 ${file.name} lista en la tornamesa ${d.id}`);
 }
 function wireDeck(id) {
@@ -98,20 +148,23 @@ function wireDeck(id) {
   card.addEventListener("drop", e => { e.preventDefault(); card.classList.remove("drag-over");
     const f = e.dataTransfer.files[0]; if (f) loadFile(d(), f); });
   $("play" + id).addEventListener("click", () => { const dk = d();
-    if (!dk.buffer) { toast(`Primero carga una canción en la tornamesa ${id} 📂`); return; }
-    if (dk.playing) { dk.offset = pos(dk); dk.playing = false; stopSource(dk); paintDeck(dk); }
-    else startDeck(dk, dk.offset >= dk.buffer.duration ? 0 : dk.offset); });
-  $("cue" + id).addEventListener("click", () => { const dk = d(); if (!dk.buffer) return;
-    if (dk.playing) startDeck(dk, 0); else { dk.offset = 0; paintDeck(dk); } });
+    if (!hasTrack(dk)) { toast(`Primero carga una canción en la tornamesa ${id} 📂`); return; }
+    if (dk.playing) pauseDeck(dk);
+    else startDeck(dk, pos(dk) >= deckDur(dk) - .05 ? 0 : pos(dk)); });
+  $("cue" + id).addEventListener("click", () => { const dk = d(); if (!hasTrack(dk)) return;
+    if (dk.playing) startDeck(dk, 0);
+    else { dk.offset = 0; if (dk.mode === "element") dk.el.currentTime = 0; paintDeck(dk); } });
   $("loop" + id).addEventListener("click", e => { const dk = d(); dk.loop = !dk.loop;
     e.currentTarget.setAttribute("aria-pressed", dk.loop);
     toast(dk.loop ? `🔁 Loop de 4 segundos en ${id}` : `Loop apagado en ${id}`);
-    if (dk.buffer && dk.playing) startDeck(dk, pos(dk)); });
-  $("seek" + id).addEventListener("input", e => { const dk = d(); if (!dk.buffer) return;
-    const at = e.target.value / 1000 * dk.buffer.duration;
-    if (dk.playing) startDeck(dk, at); else dk.offset = at; });
+    if (hasTrack(dk) && dk.playing) startDeck(dk, pos(dk)); });
+  $("seek" + id).addEventListener("input", e => { const dk = d(); if (!hasTrack(dk)) return;
+    const at = e.target.value / 1000 * deckDur(dk);
+    if (dk.playing) startDeck(dk, at);
+    else { dk.offset = at; if (dk.mode === "element") dk.el.currentTime = at; } });
   $("vol" + id).addEventListener("input", e => d().gain.gain.value = e.target.value / 100);
   $("pitch" + id).addEventListener("input", e => { const dk = d(); dk.rate = e.target.value / 100;
+    if (dk.mode === "element" && dk.el) dk.el.playbackRate = dk.rate;
     if (dk.source) { dk.offset = pos(dk); dk.startedAt = ctx.currentTime; dk.source.playbackRate.value = dk.rate; } });
   $("eqLow" + id).addEventListener("input", e => d().low.gain.value = +e.target.value);
   $("eqMid" + id).addEventListener("input", e => d().mid.gain.value = +e.target.value);
@@ -122,9 +175,11 @@ function wireDeck(id) {
     else { dk.filter.type = "highpass"; dk.filter.frequency.value = 30 * Math.pow(6000 / 30, v / 100); } });
 }
 wireDeck("A"); wireDeck("B");
-setInterval(() => { if (!ctx) return; for (const id of ["A", "B"]) { const d = decks[id]; if (!d.buffer) continue;
+setInterval(() => { if (!ctx) return; for (const id of ["A", "B"]) { const d = decks[id]; if (!hasTrack(d)) continue;
+  if (d.mode === "element" && d.playing && d.loop && pos(d) >= d.loopStart + 4) d.el.currentTime = d.loopStart;
   $("time" + id).textContent = fmt(pos(d));
-  if (document.activeElement !== $("seek" + id)) $("seek" + id).value = pos(d) / d.buffer.duration * 1000; } }, 250);
+  if (document.activeElement !== $("seek" + id) && deckDur(d))
+    $("seek" + id).value = pos(d) / deckDur(d) * 1000; } }, 250);
 
 // ---------- Crossfader ----------
 function applyXfader() { ensureCtx(); const v = $("xfader").value / 100, a = (v + 1) / 2;
@@ -161,7 +216,7 @@ const PADS = [
   ["💨 Whoosh", "#e6dcff", () => sweepNoise(300, 3600, .7)],
   ["🔔 Campana", "#fff3b0", () => tone([1318, 1975], 1.4, "sine", .2)],
 ];
-let lastPad = 0; const padBuffers = {};
+let lastPad = 0; const padBuffers = {}, padUrls = {};
 function tone(freqs, dur, type, vol) { ensureCtx(); const g = ctx.createGain();
   g.gain.setValueAtTime(vol, ctx.currentTime); g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + dur);
   g.connect(musicBus);
@@ -197,14 +252,18 @@ PADS.forEach(([label, color, play], i) => {
   b.addEventListener("click", () => { ensureCtx(); lastPad = i;
     if (padBuffers[i]) { const s = ctx.createBufferSource(); s.buffer = padBuffers[i];
       const g = ctx.createGain(); g.gain.value = .9; s.connect(g); g.connect(musicBus); s.start(); }
+    else if (padUrls[i]) { const el = new Audio(padUrls[i]);
+      const src = ctx.createMediaElementSource(el); const g = ctx.createGain(); g.gain.value = .9;
+      src.connect(g); g.connect(musicBus); el.play().catch(() => toast("No se pudo reproducir ese sonido 😅")); }
     else play(); });
   $("pads").appendChild(b);
 });
 $("padFile").addEventListener("change", async e => { const f = e.target.files[0]; if (!f) return; ensureCtx();
-  try { padBuffers[lastPad] = await ctx.decodeAudioData(await f.arrayBuffer());
-    $("pad" + lastPad).textContent = "⭐ " + f.name.slice(0, 22);
-    $("padStatus").textContent = `Tu sonido quedó en el pad ${lastPad + 1}. Tócalo y suena.`; }
-  catch (err) { toast("Ese archivo no se pudo leer como audio 😅"); } });
+  try { padBuffers[lastPad] = await ctx.decodeAudioData(await f.arrayBuffer()); delete padUrls[lastPad]; }
+  catch (err) { // M4A/AAC que decodeAudioData rechaza: se reproduce con <audio>
+    delete padBuffers[lastPad]; padUrls[lastPad] = URL.createObjectURL(f); }
+  $("pad" + lastPad).textContent = "⭐ " + f.name.slice(0, 22);
+  $("padStatus").textContent = `Tu sonido quedó en el pad ${lastPad + 1}. Tócalo y suena.`; });
 
 // ---------- Micrófono + talkover ----------
 let micStream = null, talking = false;
@@ -433,10 +492,14 @@ window.BOFO_WEBDJ_TEST = {
   loadTone(id, freq, seconds = 6) { ensureCtx(); const d = decks[id];
     const buf = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate), ch = buf.getChannelData(0);
     for (let i = 0; i < ch.length; i++) ch[i] = Math.sin(2 * Math.PI * freq * i / ctx.sampleRate) * .5;
-    d.buffer = buf; d.name = `Tono de prueba ${freq} Hz`; d.offset = 0; paintDeck(d); return true; },
+    d.buffer = buf; d.mode = "buffer"; d.duration = buf.duration; clearElement(d);
+    d.name = `Tono de prueba ${freq} Hz`; d.offset = 0; paintDeck(d); return true; },
+  loadFile: (id, file) => { ensureCtx(); return loadFile(decks[id], file); },
   state() { return { ctx: ctx ? ctx.state : "sin-crear",
-    A: decks.A ? { playing: decks.A.playing, xgain: decks.A.xgain.gain.value } : null,
-    B: decks.B ? { playing: decks.B.playing, xgain: decks.B.xgain.gain.value } : null,
+    A: decks.A ? { playing: decks.A.playing, xgain: decks.A.xgain.gain.value,
+      mode: decks.A.mode, duration: deckDur(decks.A), pos: pos(decks.A), name: decks.A.name } : null,
+    B: decks.B ? { playing: decks.B.playing, xgain: decks.B.xgain.gain.value,
+      mode: decks.B.mode, duration: deckDur(decks.B), pos: pos(decks.B), name: decks.B.name } : null,
     musicGain: musicBus ? musicBus.gain.value : null,
     fx: Object.fromEntries(Object.entries(fx).map(([k, v]) => [k, { on: v.on, wet: v.wet.gain.value }])),
     talking, onAir, mode: uiMode, recBlob: lastBlob ? lastBlob.size : 0,
