@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bofo Radio · Web DJ — Tu radio en línea</title>
 <meta name="description" content="Web DJ propia de Bofo Radio. Tu radio en línea.">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=20270101-mic">
 </head>
 <body>
 <div id="splash" class="splash" aria-hidden="true">
@@ -46,8 +46,9 @@ Para salir al aire falta el servidor de Oracle; el botón SALIR AL AIRE te lo va
   <div class="simple-mic">
     <button id="simpleMic" class="btn btn-sky big" type="button">🎙️ Permitir micrófono</button>
     <canvas id="simpleMicMeter" width="300" height="26" aria-label="Medidor de tu voz"></canvas>
-    <button id="simpleTalk" class="btn btn-pink big" type="button" aria-pressed="false">🗣️ HABLAR</button>
-    <p class="hint" id="simpleMicStatus">HABLAR baja la música sola mientras hablas. Usa audífonos.</p>
+    <button id="simpleTalk" class="btn btn-pink big" type="button" aria-pressed="false">🎙️ HABLAR · micrófono apagado</button>
+    <p class="mic-state" id="simpleMicState" role="status">⚪ Micrófono apagado</p>
+    <p class="hint" id="simpleMicStatus">Permitir solo da permiso: el micrófono queda apagado hasta que toques HABLAR. Al abrirlo la música baja sola. Usa audífonos.</p>
   </div>
 
   <div class="simple-music">
@@ -136,8 +137,9 @@ Para salir al aire falta el servidor de Oracle; el botón SALIR AL AIRE te lo va
 
     <h3>🎙️ Micrófono</h3>
     <button id="micBtn" class="btn btn-sky" type="button">Permitir micrófono</button>
-    <button id="talkBtn" class="btn btn-pink big" type="button" aria-pressed="false">🗣️ HABLAR</button>
-    <p class="hint" id="micStatus">HABLAR baja la música sola mientras hablas (talkover).</p>
+    <button id="talkBtn" class="btn btn-pink big" type="button" aria-pressed="false">🎙️ HABLAR · micrófono apagado</button>
+    <p class="mic-state" id="micState" role="status">⚪ Micrófono apagado</p>
+    <p class="hint" id="micStatus">Permitir solo da permiso: el micrófono queda apagado hasta que toques HABLAR. Al abrirlo la música baja sola (talkover).</p>
     <canvas id="micMeter" width="220" height="16" aria-label="Nivel del micrófono"></canvas>
 
     <h3>✨ Efectos (se escuchan de verdad)</h3>
@@ -196,6 +198,6 @@ Para salir al aire falta el servidor de Oracle; el botón SALIR AL AIRE te lo va
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="config.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=20270101-mic"></script>
 </body>
 </html>

@@ -32,8 +32,14 @@ function impulse(dur = 2.2, decay = 2.6) {
   return buf;
 }
 function buildFx() {
+  // Dos cadenas por efecto: música y voz. La voz entra DESPUÉS de la compuerta
+  // del micrófono (ganancia 0 cerrado) y su salida wet se corta al cerrar,
+  // para que ni el eco deje pasar voz con el micrófono apagado.
   const mk = (name, build) => { const input = ctx.createGain(), wet = ctx.createGain(); wet.gain.value = 0;
-    musicBus.connect(input); build(input, wet); wet.connect(master); fx[name] = { input, wet, on: false, amount: .5 }; };
+    musicBus.connect(input); build(input, wet); wet.connect(master);
+    const voiceInput = ctx.createGain(), voiceWet = ctx.createGain(); voiceWet.gain.value = 0;
+    build(voiceInput, voiceWet); voiceWet.connect(master);
+    fx[name] = { input, wet, voiceInput, voiceWet, on: false, amount: .5 }; };
   mk("eco", (i, w) => { const d = ctx.createDelay(2); d.delayTime.value = .34;
     const fb = ctx.createGain(); fb.gain.value = .42; const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 2600;
     i.connect(d); d.connect(lp); lp.connect(fb); fb.connect(d); d.connect(w); });
@@ -48,7 +54,10 @@ function buildFx() {
     i.connect(ws); ws.connect(lp); lp.connect(w); });
 }
 function applyFx(name) { const f = fx[name]; if (!f) return;
-  f.wet.gain.setTargetAtTime(f.on ? f.amount * .8 : 0, ctx.currentTime, .05); }
+  f.wet.gain.setTargetAtTime(f.on ? f.amount * .8 : 0, ctx.currentTime, .05);
+  // La voz con efecto solo pasa con el micrófono ABIERTO; cerrado = 0 ya.
+  if (f.voiceWet) { f.voiceWet.gain.cancelScheduledValues(ctx.currentTime);
+    f.voiceWet.gain.setTargetAtTime(f.on && micOpen ? f.amount * .8 : 0, ctx.currentTime, .015); } }
 
 // ---------- Tornamesas ----------
 function makeDeck(id) {
@@ -266,24 +275,79 @@ $("padFile").addEventListener("change", async e => { const f = e.target.files[0]
   $("padStatus").textContent = `Tu sonido quedó en el pad ${lastPad + 1}. Tócalo y suena.`; });
 
 // ---------- Micrófono + talkover ----------
-let micStream = null, talking = false;
-$("micBtn").addEventListener("click", async () => { ensureCtx();
-  if (micStream) { toast("Tu micrófono ya está permitido 🎙️"); return; }
+// HABLAR es el interruptor REAL del micrófono:
+// - Permitir solo da permiso; el micrófono queda APAGADO (compuerta en 0,
+//   tracks deshabilitados, música a volumen normal, medidor en cero).
+// - HABLAR abre: compuerta .9, tracks habilitados, música baja (talkover).
+// - CERRAR MICRÓFONO corta la voz de mezcla/grabación/efectos al instante
+//   y la música regresa a su volumen.
+let micStream = null, micGate = null, micOpen = false, talking = false;
+function paintMic(statusText) {
+  const label = micOpen ? "🔇 CERRAR MICRÓFONO" : "🎙️ HABLAR · micrófono apagado";
+  for (const id of ["talkBtn", "simpleTalk"]) { const b = $(id); if (!b) continue;
+    b.textContent = label; b.setAttribute("aria-pressed", micOpen);
+    b.classList.toggle("mic-open", micOpen); }
+  for (const id of ["micState", "simpleMicState"]) { const el = $(id); if (!el) continue;
+    el.textContent = micOpen ? "🔴 MICRÓFONO ABIERTO" : "⚪ Micrófono apagado";
+    el.classList.toggle("open", micOpen); }
+  const permit = micStream ? "✅ Permiso de micrófono listo" : "🎙️ Permitir micrófono";
+  if ($("micBtn")) $("micBtn").textContent = permit;
+  if ($("simpleMic")) $("simpleMic").textContent = permit;
+  if (statusText) $("micStatus").textContent = statusText;
+}
+function setMicOpen(open) {
+  if (!micStream || !micGate) return false;
+  micOpen = !!open; talking = micOpen;
+  for (const t of micStream.getAudioTracks()) t.enabled = micOpen;
+  micGate.gain.cancelScheduledValues(ctx.currentTime);
+  if (micOpen) micGate.gain.setTargetAtTime(.9, ctx.currentTime, .03);
+  else micGate.gain.setValueAtTime(0, ctx.currentTime); // corte inmediato
+  musicBus.gain.setTargetAtTime(micOpen ? .18 : 1, ctx.currentTime, .08);
+  for (const name of Object.keys(fx)) applyFx(name);
+  paintMic(micOpen
+    ? "🔴 MICRÓFONO ABIERTO: tu voz entra a la mezcla y a la grabación, y la música bajó. Toca CERRAR MICRÓFONO para apagarlo."
+    : "⚪ Micrófono apagado: tu voz no entra a la mezcla ni a la grabación y la música volvió a su volumen. Toca HABLAR para abrirlo.");
+  return true;
+}
+async function requestMic() {
+  ensureCtx();
+  if (micStream) return true;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    $("micStatus").textContent = "Este navegador no deja usar micrófono aquí. Necesita conexión segura (https) y permiso."; return; }
-  try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    paintMic("Este navegador no deja usar micrófono aquí. Necesita conexión segura (https) y permiso.");
+    return false; }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia(
+      { audio: { echoCancellation: true, noiseSuppression: true } });
+    // Apagado desde el primer instante: permiso no significa abierto.
+    for (const t of micStream.getAudioTracks()) {
+      t.enabled = false;
+      t.addEventListener("ended", () => { if (micOpen) setMicOpen(false); });
+    }
     const src = ctx.createMediaStreamSource(micStream);
     micAnalyser = ctx.createAnalyser(); micAnalyser.fftSize = 256;
-    const micGain = ctx.createGain(); micGain.gain.value = .9;
-    src.connect(micAnalyser); src.connect(micGain); micGain.connect(master);
-    $("micStatus").textContent = "Micrófono listo 🎙️ Usa audífonos y toca HABLAR para bajar la música.";
-    $("micBtn").textContent = "🎙️ Micrófono permitido";
-  } catch (e) { $("micStatus").textContent = "No diste permiso de micrófono, y no pasa nada: la música sigue. Si quieres hablar, toca Permitir y acepta."; } });
-$("talkBtn").addEventListener("click", e => { ensureCtx(); talking = !talking;
-  e.currentTarget.setAttribute("aria-pressed", talking);
-  e.currentTarget.textContent = talking ? "🗣️ HABLANDO… (toca para soltar)" : "🗣️ HABLAR";
-  musicBus.gain.setTargetAtTime(talking ? .18 : 1, ctx.currentTime, .08);
-  if (talking && !micStream) toast("La música ya bajó. Permite el micrófono para que se escuche tu voz 🎙️"); });
+    micGate = ctx.createGain(); micGate.gain.value = 0; // compuerta cerrada
+    src.connect(micGate);
+    micGate.connect(micAnalyser); // medidor después de la compuerta: cerrado = cero
+    micGate.connect(master);      // voz seca a mezcla y grabación (master -> recDest)
+    for (const f of Object.values(fx)) micGate.connect(f.voiceInput); // voz con efectos, tras la compuerta
+    micOpen = false; talking = false;
+    paintMic("✅ Permiso listo, pero el micrófono sigue APAGADO ⚪ Usa audífonos y toca HABLAR para abrirlo; la música bajará sola.");
+    return true;
+  } catch (e) {
+    micStream = null; micGate = null; micOpen = false; talking = false;
+    paintMic("No diste permiso de micrófono, así que quedó apagado y no pasa nada: la música sigue. Si quieres hablar, toca HABLAR y acepta el permiso.");
+    return false;
+  }
+}
+$("micBtn").addEventListener("click", async () => { ensureCtx();
+  if (micStream) { toast(micOpen ? "🔴 Tu micrófono está ABIERTO. Ciérralo con CERRAR MICRÓFONO."
+                                  : "⚪ Tu micrófono está permitido pero APAGADO. Toca HABLAR para abrirlo."); return; }
+  await requestMic(); });
+$("talkBtn").addEventListener("click", async () => { ensureCtx();
+  if (micOpen) { setMicOpen(false); return; }
+  if (!micStream && !(await requestMic())) return; // sin permiso queda cerrado
+  setMicOpen(true); });
+paintMic();
 
 // ---------- Medidores ----------
 function drawMeters() {
@@ -293,8 +357,9 @@ function drawMeters() {
     if (an) { const data = new Uint8Array(an.frequencyBinCount); an.getByteTimeDomainData(data);
       for (const v of data) level = Math.max(level, Math.abs(v - 128) / 128); }
     g.fillStyle = color; g.fillRect(3, 3, (cv.width - 6) * Math.min(1, level * 1.6), cv.height - 6); };
-  const loop = () => { draw($("meter"), analyser, "#7b3fe4"); draw($("micMeter"), micAnalyser, "#ff5d73");
-    draw($("simpleMicMeter"), micAnalyser, "#ff5d73");
+  const loop = () => { draw($("meter"), analyser, "#7b3fe4");
+    draw($("micMeter"), micOpen ? micAnalyser : null, "#ff5d73");
+    draw($("simpleMicMeter"), micOpen ? micAnalyser : null, "#ff5d73");
     requestAnimationFrame(loop); };
   loop();
 }
@@ -461,6 +526,11 @@ function syncSimple() {
   const t = $("simpleTalk");
   t.setAttribute("aria-pressed", $("talkBtn").getAttribute("aria-pressed"));
   t.textContent = $("talkBtn").textContent;
+  t.classList.toggle("mic-open", micOpen);
+  const ms = $("simpleMicState");
+  if (ms) { ms.textContent = micOpen ? "🔴 MICRÓFONO ABIERTO" : "⚪ Micrófono apagado";
+    ms.classList.toggle("open", micOpen); }
+  if ($("simpleMic")) $("simpleMic").textContent = $("micBtn").textContent;
   if (document.activeElement !== $("simpleVol")) $("simpleVol").value = $("volA").value;
 }
 $("modeSimple").addEventListener("click", () => setMode("simple"));
@@ -501,7 +571,15 @@ window.BOFO_WEBDJ_TEST = {
     B: decks.B ? { playing: decks.B.playing, xgain: decks.B.xgain.gain.value,
       mode: decks.B.mode, duration: deckDur(decks.B), pos: pos(decks.B), name: decks.B.name } : null,
     musicGain: musicBus ? musicBus.gain.value : null,
-    fx: Object.fromEntries(Object.entries(fx).map(([k, v]) => [k, { on: v.on, wet: v.wet.gain.value }])),
-    talking, onAir, mode: uiMode, recBlob: lastBlob ? lastBlob.size : 0,
+    fx: Object.fromEntries(Object.entries(fx).map(([k, v]) => [k, { on: v.on, wet: v.wet.gain.value,
+      voiceWet: v.voiceWet ? v.voiceWet.gain.value : null }])),
+    talking, micOpen, micPermitted: !!micStream,
+    micGain: micGate ? micGate.gain.value : null,
+    micTrackEnabled: micStream ? micStream.getAudioTracks().every(t => t.enabled) : null,
+    micLevel: (() => { if (!micOpen || !micAnalyser) return 0;
+      const d = new Uint8Array(micAnalyser.frequencyBinCount);
+      micAnalyser.getByteTimeDomainData(d);
+      let l = 0; for (const v of d) l = Math.max(l, Math.abs(v - 128) / 128); return l; })(),
+    onAir, mode: uiMode, recBlob: lastBlob ? lastBlob.size : 0,
     recording: !!(recorder && recorder.state === "recording"), recFilename: lastRecFilename }; }
 };
